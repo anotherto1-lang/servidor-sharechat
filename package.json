@@ -1,0 +1,18 @@
+{
+  "name": "sharechat-desktop",
+  "version": "1.0.0",
+  "description": "App de chat e streaming de tela nativo",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "socket.io": "^4.7.2"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  }
+}
