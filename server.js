@@ -1,67 +1,61 @@
 const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-
 const app = express();
+const http = require('http');
 const server = http.createServer(app);
-const io = new Server(server);
+const { Server } = require("socket.io");
 
-app.use(express.static('public'));
-
-// MODIFICAÇÃO: Usando um Map para guardar o ID e o Nome do usuário na sala
-let usersInRoom = new Map();
-
-io.on('connection', (socket) => {
-    console.log(`🟢 Usuário conectado: ${socket.id}`);
-
-    // --- CHAT ---
-    socket.on('chat message', (msg) => {
-        io.emit('chat message', msg);
-    });
-
-    // --- WEBRTC & SALA ---
-    socket.on('join-room', (username) => {
-        socket.join('main-room');
-        usersInRoom.set(socket.id, username);
-        
-        // Manda a lista atualizada de nomes para TODO MUNDO na sala
-        io.to('main-room').emit('update-user-list', Array.from(usersInRoom.entries()).map(([id, name]) => ({ id, name })));
-        
-        // Avisa aos outros que alguém entrou (com o nome correto)
-        socket.to('main-room').emit('user-connected', { id: socket.id, name: username });
-        
-        // Manda para o novato os IDs de quem já está lá
-        const others = Array.from(usersInRoom.keys()).filter(id => id !== socket.id);
-        socket.emit('existing-users', others);
-    });
-
-    // Eventos de Sinalização de Vídeo
-    socket.on('webrtc-offer', (data) => {
-        socket.to(data.target).emit('webrtc-offer', { caller: socket.id, sdp: data.sdp, callerName: usersInRoom.get(socket.id) });
-    });
-
-    socket.on('webrtc-answer', (data) => {
-        socket.to(data.target).emit('webrtc-answer', { caller: socket.id, sdp: data.sdp });
-    });
-
-    socket.on('webrtc-ice', (data) => {
-        socket.to(data.target).emit('webrtc-ice', { caller: socket.id, candidate: data.candidate });
-    });
-
-    socket.on('stop-sharing', () => {
-        socket.to('main-room').emit('user-stopped-sharing', socket.id);
-    });
-
-    socket.on('disconnect', () => {
-        console.log(`🔴 Usuário saiu: ${socket.id}`);
-        usersInRoom.delete(socket.id);
-        
-        io.to('main-room').emit('update-user-list', Array.from(usersInRoom.entries()).map(([id, name]) => ({ id, name })));
-        socket.to('main-room').emit('user-disconnected', socket.id);
-    });
+// A SOLUÇÃO: Liberando o CORS para o Electron (arquivos .exe) conseguir conectar!
+const io = new Server(server, {
+  cors: {
+    origin: "*", // O "*" significa que permite conexão de qualquer lugar
+    methods: ["GET", "POST"]
+  }
 });
 
+let users = [];
+
+io.on('connection', (socket) => {
+  
+  socket.on('join-room', (name) => {
+    const user = { id: socket.id, name: name };
+    users.push(user);
+    io.emit('update-users', users);
+  });
+
+  socket.on('chat-message', (data) => {
+    io.emit('chat-message', data);
+  });
+
+  // Sinalização de Vídeo (WebRTC)
+  socket.on('start-share', () => {
+    socket.broadcast.emit('user-started-share', socket.id);
+  });
+
+  socket.on('stop-share', () => {
+    socket.broadcast.emit('user-stopped-share', socket.id);
+  });
+
+  socket.on('offer', (data) => {
+    socket.to(data.target).emit('offer', { sender: socket.id, offer: data.offer });
+  });
+
+  socket.on('answer', (data) => {
+    socket.to(data.target).emit('answer', { sender: socket.id, answer: data.answer });
+  });
+
+  socket.on('ice-candidate', (data) => {
+    socket.to(data.target).emit('ice-candidate', { sender: socket.id, candidate: data.candidate });
+  });
+
+  socket.on('disconnect', () => {
+    users = users.filter(u => u.id !== socket.id);
+    io.emit('update-users', users);
+    socket.broadcast.emit('user-stopped-share', socket.id); // Para o vídeo se o cara fechar o app
+  });
+});
+
+// Usa a porta do Render ou 3000 por padrão
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-    console.log(`✅ Servidor rodando! Acesse: http://localhost:${PORT}`);
+  console.log(`Servidor rodando na porta ${PORT}`);
 });
